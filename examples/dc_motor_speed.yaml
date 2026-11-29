@@ -1,0 +1,26 @@
+# DC motor speed control (classic CTMS parameters: J=0.01, b=0.1, K=0.01, R=1, L=0.5)
+#   G(s) = K / ((J s + b)(L s + R) + K^2)
+# Emulation design: a continuous PID is translated into a hand-written PID
+# difference equation (Tustin). With no saturation the difference equation
+# reproduces the z-domain closed loop exactly at the sample instants.
+name: DC motor speed
+
+plant:
+  tf: {num: [0.01], den: [0.005, 0.06, 0.1001]}
+
+continuous:
+  controller: {type: pid, Kp: 100, Ki: 200, Kd: 10, Tf: 0.01}
+
+discrete:
+  Ts: 0.01
+  plant_method: zoh
+  controller:
+    type: pid
+    from_continuous: true    # take Kp/Ki/Kd/Tf from the s-domain design
+    method: tustin
+
+simulation:
+  t_end: 3.0
+  oversample: 20
+  reference: {type: step, amplitude: 1.0}
+  disturbance: {type: step, amplitude: -2.0, t0: 1.5}

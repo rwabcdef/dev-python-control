@@ -1,0 +1,24 @@
+# First-order thermal process G(s) = 2/(10 s + 1).
+# s-domain: PI chosen so the closed loop is 1/(3 s + 1)  (lambda tuning).
+# z-domain: a custom Dahlin controller (examples/custom_controllers.py) designed
+# directly from G(z) for the same 3 s closed-loop time constant.
+name: Thermal process (Dahlin)
+
+plant:
+  tf: {num: [2], den: [10, 1]}
+
+continuous:
+  controller: {type: pid, Kp: 1.6667, Ki: 0.16667}
+
+discrete:
+  Ts: 0.5
+  controller:
+    type: custom
+    path: custom_controllers.py     # relative to this file
+    class: DahlinController
+    params: {lam: 3.0}
+
+simulation:
+  t_end: 30.0
+  reference: {type: step, amplitude: 1.0}
+  disturbance: {type: step, amplitude: -0.3, t0: 18}

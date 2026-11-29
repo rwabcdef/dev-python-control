@@ -1,0 +1,31 @@
+# Mass-spring-damper position control: m=1, b=10, k=20  ->  G(s) = 1/(s^2 + 10 s + 20)
+# The bespoke PID difference equation adds things the s-domain design does not
+# model: actuator saturation with back-calculation anti-windup, derivative on
+# measurement (no derivative kick), one sample of computation delay, and sensor noise.
+name: Mass-spring-damper
+
+plant:
+  tf: {num: [1], den: [1, 10, 20]}
+
+continuous:
+  controller: {type: pid, Kp: 350, Ki: 300, Kd: 50, Tf: 0.005}
+
+discrete:
+  Ts: 0.005
+  plant_method: zoh
+  delay_samples: 1
+  controller:
+    type: pid
+    method: backward
+    derivative_on: measurement
+    anti_windup: backcalc
+    u_min: -200
+    u_max: 200
+
+simulation:
+  t_end: 2.9
+  oversample: 10
+  reference: {type: square, amplitude: 0.5, offset: 0.5, period: 3.0}
+  disturbance: {type: step, amplitude: 20, t0: 1.0}
+  noise_std: 0.002
+  seed: 1
