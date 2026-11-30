@@ -157,6 +157,17 @@ def linear_response(an: LoopAnalysis, t_end: float, reference: Signal,
     return LinearResponse(t, np.asarray(y, float), np.asarray(u, float))
 
 
+def open_loop_response(G: ct.TransferFunction, t_end: float, u_input: Signal,
+                       disturbance: Optional[Signal] = None, n_points: int = 2000) -> LinearResponse:
+    """Plant alone, no controller:  y = G (u + d).  u is the applied input only (d is
+    reported separately, as for the closed-loop responses)."""
+    t = np.linspace(0.0, t_end, n_points)
+    u = np.asarray(u_input(t), float)
+    d = np.asarray(disturbance(t), float) if disturbance is not None else np.zeros_like(t)
+    y = np.squeeze(_quiet(ct.forced_response, G, t, u + d).outputs)
+    return LinearResponse(t, np.asarray(y, float), u)
+
+
 def response_metrics(t: np.ndarray, y: np.ndarray, r_final: float, u: Optional[np.ndarray] = None,
                      settle_tol: float = 0.02) -> dict:
     """Step-style metrics from a time series (works for any simulated response)."""

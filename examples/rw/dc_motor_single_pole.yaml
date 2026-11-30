@@ -1,0 +1,59 @@
+# DC motor, single-real-pole model (L and B neglected) - eqn (23) of
+# docs/dc_motor_transfer_function.docx:
+#
+#   G(s) = w(s)/Vs(s) = (1/(Ke*tm)) / (s + 1/tm)        tm = R*J/(Kt*Ke)
+#
+#   tm = 2.0 s           mechanical time constant
+#   Ke = 0.02 V.s/rad    back-emf constant (change to suit your motor)
+#
+#   A = 1/(Ke*tm) = 1/(0.02*2) = 25     p = 1/tm = 0.5     pole at s = -0.5
+#   DC gain A/p = 1/Ke = 50 rad/s per volt
+#
+# If you change tm or Ke, recompute num = [1/(Ke*tm)] and den = [1, 1/tm].
+#
+# Controller: PI with its zero placed on the plant pole (Ki/Kp = 1/tm), so the
+# loop gain is Kp*A/s and the closed loop is first order with time constant
+#   tc = 1/(Kp*A) = 1/(0.1*25) = 0.4 s     (5x faster than the open-loop 2 s)
+# Output y is speed in rad/s, control u is the motor voltage, limited to the
+# 12 V battery.
+name: DC motor single pole (tm = 2 s)
+
+plant:
+  tf: {num: [25.0], den: [1.0, 0.5]} # 25 / (s + 0.5)  # single pole at -0.5, steady state gain = 25/0.5 = 50
+
+continuous:
+  controller: {type: pid, Kp: 0.1, Ki: 0.05, Kd: 0.0}  # Kp: 0.1, Ki: 0.05
+
+discrete:
+  Ts: 0.02                   # 100x faster than tm, 20x faster than tc
+  plant_method: zoh
+  controller:
+    type: pid
+    from_continuous: true    # take Kp/Ki from the s-domain design
+    method: tustin
+    anti_windup: clamp
+    u_min: -12.0             # battery voltage limits
+    u_max: 12.0
+
+simulation:
+  t_end: 12.0
+  oversample: 20
+  #
+  #
+  # target (i.e. demanded) angular speed (rad/s)
+  # r ──►(+)── e ──► C(s) ── u ──► G(s) ──┬──► y
+  #     ▲ −                             │
+  #     └───────────────────────────────┘
+  #
+  reference: {type: step, amplitude: 100.0}             # 100 rad/s speed demand
+  # disturbance: {type: step, amplitude: -2.0, t0: 5.0}   # -2 V equivalent load at the plant input
+  # Open-loop comparison: the motor alone (no controller) driven by a fixed voltage step,
+  # drawn on the same time-response plot. 'auto' = the voltage that gives the reference
+  # speed in steady state: 100 / G(0) = 100 / 50 = 2 V. Use e.g. amplitude: 12.0 for the
+  # full battery voltage. The same load disturbance is applied (disturbance: false to omit).
+  open_loop: {type: step, amplitude: 2} # amplitude: auto
+  #
+  # Which responses to draw on time_response.png (default: all four):
+  #   open_loop = plant only, s = s-domain closed loop,
+  #   z = z-domain closed loop, hybrid = difference-equation controller on the real plant
+  time_plot: [open_loop, s]

@@ -14,7 +14,7 @@ import numpy as np
 import yaml
 
 from .analysis import (LinearResponse, LoopAnalysis, analyse_discrete, analyse_loop,
-                       discretise_plant, linear_response, response_metrics)
+                       discretise_plant, linear_response, open_loop_response, response_metrics)
 from .diffeq import DifferenceEquationController, LinearDifferenceEquation, PIDDifferenceEquation
 from .plant import is_strictly_proper, make_plant
 from .scontrol import ContinuousPID, make_continuous_controller
@@ -40,7 +40,7 @@ def _merge(base: dict, over: dict) -> dict:
 
 def load_config(path: str | Path) -> dict:
     path = Path(path)
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
     cfg = _merge(DEFAULTS, cfg)
     cfg["_config_dir"] = str(path.resolve().parent)
@@ -105,6 +105,45 @@ def metrics_window(scfg: dict, t_end: float) -> float:
     return t_win
 
 
+def resolve_open_loop_input(spec, G: ct.TransferFunction, ref_spec: Optional[dict]) -> Optional[dict]:
+    """simulation.open_loop -> signal spec for the plant input u, or None.
+
+    Accepts a signal spec ({type: step, amplitude: 2.0, t0: 0}) or `true` (= step, auto).
+    amplitude: auto -> the input that brings the plant to the reference's final value in
+    steady state, i.e. r / G(0) (step references only)."""
+    if not spec:
+        return None
+    spec = {"type": "step", "amplitude": "auto"} if spec is True else dict(spec)
+    spec.setdefault("type", "step")
+    spec.pop("disturbance", None)
+    if spec.get("amplitude", 1.0) == "auto":
+        if spec["type"] != "step" or (ref_spec or {}).get("type", "step") != "step":
+            raise ValueError("open_loop amplitude 'auto' needs a step open-loop input and a step reference")
+        dc = float(np.real(ct.dcgain(G)))
+        if not np.isfinite(dc) or dc == 0:
+            raise ValueError(f"open_loop amplitude 'auto' needs a finite, non-zero plant DC gain (G(0) = {dc})")
+        spec["amplitude"] = float((ref_spec or {}).get("amplitude", 1.0)) / dc
+        spec.setdefault("t0", float((ref_spec or {}).get("t0", 0.0)))
+    return spec
+
+
+TIME_PLOT_KEYS = ("open_loop", "s", "z", "hybrid")
+
+
+def time_plot_selection(scfg: dict) -> set:
+    """simulation.time_plot: which responses go on time_response.png.
+    open_loop = plant only, s = s-domain closed loop, z = z-domain closed loop,
+    hybrid = difference-equation controller on the continuous plant. Default: all."""
+    sel = scfg.get("time_plot")
+    if sel is None:
+        return set(TIME_PLOT_KEYS)
+    sel = [sel] if isinstance(sel, str) else list(sel)
+    bad = [k for k in sel if k not in TIME_PLOT_KEYS]
+    if bad:
+        raise ValueError(f"unknown simulation.time_plot entries {bad} (use {', '.join(TIME_PLOT_KEYS)})")
+    return set(sel)
+
+
 @dataclass
 class StudyResult:
     cfg: dict
@@ -119,6 +158,8 @@ class StudyResult:
     sim: SimResult
     metrics: dict
     sample_mismatch: Optional[float]   # max |y_sim[k] - y_z[k]| (linear, noise-free cases)
+    ol_input: Optional[dict] = None    # resolved simulation.open_loop input spec
+    ol_resp: Optional[LinearResponse] = None   # plant alone, no controller
 
 
 def run_study(cfg: dict) -> StudyResult:
@@ -146,6 +187,13 @@ def run_study(cfg: dict) -> StudyResult:
                            oversample=int(scfg.get("oversample", 20)),
                            delay_samples=delay, seed=scfg.get("seed", 0))
 
+    ol_input = resolve_open_loop_input(scfg.get("open_loop"), G, scfg.get("reference"))
+    ol_resp = None
+    if ol_input is not None:
+        ol_cfg = scfg["open_loop"] if isinstance(scfg["open_loop"], dict) else {}
+        ol_resp = open_loop_response(G, t_end, make_signal(ol_input),
+                                     dist if ol_cfg.get("disturbance", True) else None)
+
     t_win = metrics_window(scfg, t_end)
     r_final = float(ref(np.array([t_win - 1e-9]))[0])
 
@@ -153,7 +201,10 @@ def run_study(cfg: dict) -> StudyResult:
         tu = t if tu is None else tu
         return response_metrics(t[t <= t_win], y[t <= t_win], r_final, u[tu <= t_win])
 
-    metrics = {"s-domain linear": m(s_resp.t, s_resp.y, s_resp.u),
+    metrics = {}
+    if ol_resp is not None:
+        metrics["open loop (plant only)"] = m(ol_resp.t, ol_resp.y, ol_resp.u)
+    metrics |= {"s-domain linear": m(s_resp.t, s_resp.y, s_resp.u),
                "difference eq. (hybrid)": m(sim.t, sim.y, sim.uk, sim.tk)}
     if z_resp is not None:
         metrics["z-domain linear"] = m(z_resp.t, z_resp.y, z_resp.u)
@@ -163,7 +214,8 @@ def run_study(cfg: dict) -> StudyResult:
         n = min(len(z_resp.y), len(sim.yk))
         mismatch = float(np.max(np.abs(z_resp.y[:n] - sim.yk[:n])))
 
-    return StudyResult(cfg, G, C_s, Gz, controller, s_an, z_an, s_resp, z_resp, sim, metrics, mismatch)
+    return StudyResult(cfg, G, C_s, Gz, controller, s_an, z_an, s_resp, z_resp, sim, metrics, mismatch,
+                       ol_input, ol_resp)
 
 
 # ---------------------------------------------------------------------------- reporting
@@ -193,6 +245,12 @@ def format_summary(res: StudyResult) -> str:
     w("\n-- Plant G(s)")
     w(_fmt_tf(res.G))
     w(f"    poles: {_fmt_poles(res.G.poles())}")
+    if res.ol_resp is not None:
+        dc = float(np.real(ct.dcgain(res.G)))
+        oi = res.ol_input
+        w(f"    open-loop test (no controller): u = {oi['type']} {oi.get('amplitude', 1.0):.4g} "
+          f"at t = {float(oi.get('t0', 0.0)):g} s;  DC gain G(0) = {dc:.4g};  "
+          f"y(t_end) = {res.ol_resp.y[-1]:.4g}")
 
     w("\n-- s-domain controller C(s)")
     w(_fmt_tf(res.C_s))
@@ -274,17 +332,28 @@ def save_figures(res: StudyResult, out_dir: str | Path, show: bool = False) -> l
         z_items.append((res.z.T, "T(z)", P.Z_COLOR))
     figs["pzmap_z"] = P.plot_pzmap(z_items, f"{name}: z-plane poles/zeros (Ts={Ts:g})")
 
+    shown = time_plot_selection(res.cfg["simulation"])
+    ol = res.ol_resp if "open_loop" in shown else None
+    s_r = res.s_resp if "s" in shown else None
+    z_r = res.z_resp if "z" in shown else None
+    sim = res.sim if "hybrid" in shown else None
+    parts = [label for obj, label in ((ol, "open loop (plant only)"), (s_r, "s-domain design"),
+                                      (z_r, "z-domain model"), (sim, "difference-equation controller"))
+             if obj is not None]
+    title = f"{name}\n" + " vs ".join(parts) + (f" (Ts={Ts:g} s)" if (z_r is not None or sim is not None) else "")
+    t_ref = res.sim.t
     figs["time_response"] = P.plot_comparison(
-        f"{name}: s-domain design vs z-domain model vs difference-equation controller (Ts={Ts:g} s)",
-        res.sim.t, make_signal(res.cfg["simulation"].get("reference"))(res.sim.t),
-        res.s_resp, res.z_resp, res.sim, (res.controller.u_min, res.controller.u_max))
+        title,
+        t_ref, make_signal(res.cfg["simulation"].get("reference"))(t_ref),
+        s_r, z_r, sim, (res.controller.u_min, res.controller.u_max) if sim is not None else (-np.inf, np.inf),
+        ol_resp=ol)
 
     paths = []
     for key, fig in figs.items():
         p = out / f"{key}.png"
         fig.savefig(p, dpi=130)
         paths.append(p)
-    (out / "summary.txt").write_text(format_summary(res))
+    (out / "summary.txt").write_text(format_summary(res), encoding="utf-8")
     paths.append(out / "summary.txt")
     _save_csv(res, out)
     paths.append(out / "simulation_samples.csv")

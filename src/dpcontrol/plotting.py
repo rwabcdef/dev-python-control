@@ -12,6 +12,7 @@ from .analysis import LinearResponse, LoopAnalysis
 from .simulate import SimResult
 
 S_COLOR, Z_COLOR, H_COLOR, R_COLOR = "#1f77b4", "#d62728", "#2ca02c", "#555555"
+OL_COLOR = "#ff7f0e"
 
 
 def _freq_range(systems: Sequence[ct.TransferFunction]) -> np.ndarray:
@@ -133,10 +134,14 @@ def plot_root_locus(an: LoopAnalysis, title: str):
 
 def plot_comparison(title: str, ref_t: np.ndarray, ref_r: np.ndarray,
                     s_resp: Optional[LinearResponse], z_resp: Optional[LinearResponse],
-                    sim: Optional[SimResult], u_limits: Tuple[float, float] = (-np.inf, np.inf)):
+                    sim: Optional[SimResult], u_limits: Tuple[float, float] = (-np.inf, np.inf),
+                    ol_resp: Optional[LinearResponse] = None):
     fig, (ay, au) = plt.subplots(2, 1, sharex=True, figsize=(10, 7),
                                  gridspec_kw={"height_ratios": [3, 2]})
     ay.plot(ref_t, ref_r, "--", color=R_COLOR, lw=1, label="reference r")
+    if ol_resp is not None:
+        ay.plot(ol_resp.t, ol_resp.y, color=OL_COLOR, lw=1.8, label="open loop (plant only)  y(t)")
+        au.plot(ol_resp.t, ol_resp.u, color=OL_COLOR, lw=1.4, label="open loop  u(t)")
     if s_resp is not None:
         ay.plot(s_resp.t, s_resp.y, color=S_COLOR, lw=1.6, label="s-domain linear  y(t)")
         au.plot(s_resp.t, s_resp.u, color=S_COLOR, lw=1.2, label="s-domain  u(t)")

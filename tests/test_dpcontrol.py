@@ -103,7 +103,17 @@ def test_examples_run(cfg_file):
 
 def test_template_is_valid(tmp_path):
     p = tmp_path / "t.yaml"
-    p.write_text(TEMPLATE)
+    p.write_text(TEMPLATE, encoding="utf-8")
     yaml.safe_load(TEMPLATE)
     res = run_study(load_config(p))
     assert res.z is not None and res.z.stable
+
+
+def test_open_loop_response():
+    cfg = load_config(Path(__file__).parent.parent / "examples" / "rw" / "dc_motor_single_pole.yaml")
+    cfg["simulation"]["disturbance"] = None
+    res = run_study(cfg)
+    assert res.ol_input["amplitude"] == pytest.approx(2.0)          # auto: 100 / G(0) = 100 / 50
+    t, y = res.ol_resp.t, res.ol_resp.y
+    np.testing.assert_allclose(y, 100.0 * (1 - np.exp(-t / 2.0)), atol=1e-6)   # tm = 2 s
+    assert "open loop (plant only)" in res.metrics

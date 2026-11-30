@@ -47,10 +47,17 @@ simulation:
   disturbance: {type: step, amplitude: -0.5, t0: 3.0}   # added at the plant input
   noise_std: 0.0             # measurement noise
   seed: 0
+  # open_loop: {type: step, amplitude: auto}   # also plot the plant alone (no controller); auto = r / G(0)
+  # time_plot: [open_loop, s, z, hybrid]           # which responses time_response.png shows
 """
 
 
 def main(argv=None) -> int:
+    # The summary contains non-ASCII (ω, ≳, …). On Windows, redirected or piped output
+    # defaults to the ANSI code page and cannot encode it, so force UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(prog="dpcontrol", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -67,7 +74,7 @@ def main(argv=None) -> int:
 
     if args.cmd == "template":
         if args.out:
-            args.out.write_text(TEMPLATE)
+            args.out.write_text(TEMPLATE, encoding="utf-8")
             print(f"wrote {args.out}")
         else:
             sys.stdout.write(TEMPLATE)

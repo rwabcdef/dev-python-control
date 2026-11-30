@@ -22,12 +22,20 @@ views side by side.
 
 ## Install
 
+
+## linux
 ```bash
 git clone https://github.com/rwabcdef/dev-python-control.git
 cd dev-python-control
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 ```
+
+## windows:
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+## ----------------
 
 ## Quick start
 
@@ -36,6 +44,9 @@ dpcontrol run examples/dc_motor_speed.yaml          # summary to terminal, plots
 dpcontrol run examples/mass_spring_damper.yaml --show
 dpcontrol template -o my_plant.yaml                 # commented starting point
 pytest                                              # verification suite
+```
+```bash
+dpcontrol run examples/rw/dc_motor_single_pole.yaml
 ```
 
 Each run writes:
@@ -73,7 +84,19 @@ simulation:
   reference:   {type: step, amplitude: 1.0}     # step | ramp | square | sine
   disturbance: {type: step, amplitude: -2, t0: 1.5}   # added at the plant input
   noise_std: 0.0
+  open_loop: {type: step, amplitude: auto}   # optional: plant alone, no controller (see below)
 ```
+
+`simulation.open_loop` adds the open-loop (plant-only) response to `time_response.png` and the
+metrics table, so the uncontrolled plant and the effect of the controller appear on one plot.
+It is a step applied directly at the plant input; `amplitude: auto` uses r / G(0), the input that
+reaches the reference in steady state. The plant-input disturbance is applied too, unless
+`disturbance: false` is given inside `open_loop`.
+
+`simulation.time_plot` picks which responses `time_response.png` shows (default: all):
+`open_loop` (plant only), `s` (s-domain closed loop), `z` (z-domain closed loop) and
+`hybrid` (difference-equation controller on the continuous plant). For example,
+`time_plot: [open_loop, s]` compares the uncontrolled plant with the s-domain design only.
 
 ### Discrete controller types
 
