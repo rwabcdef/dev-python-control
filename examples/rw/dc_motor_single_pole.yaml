@@ -16,24 +16,34 @@
 #   tc = 1/(Kp*A) = 1/(0.1*25) = 0.4 s     (5x faster than the open-loop 2 s)
 # Output y is speed in rad/s, control u is the motor voltage, limited to the
 # 12 V battery.
+#
+# to run (from project root):
+# dpcontrol run examples/rw/dc_motor_single_pole.yaml
+#
 name: DC motor single pole (tm = 2 s)
 
 plant:
   tf: {num: [25.0], den: [1.0, 0.5]} # 25 / (s + 0.5)  # single pole at -0.5, steady state gain = 25/0.5 = 50
 
 continuous:
-  controller: {type: pid, Kp: 0.1, Ki: 0.05, Kd: 0.0}  # Kp: 0.1, Ki: 0.05
+  controller: {type: pid, Kp: 0.05, Ki: 0.025, Kd: 0.0}  # Kp: 0.1, Ki: 0.05
 
 discrete:
   Ts: 0.02                   # 100x faster than tm, 20x faster than tc
   plant_method: zoh
+  # controller:
+  #   type: pid
+  #   from_continuous: true    # take Kp/Ki from the s-domain design
+  #   method: tustin
+  #   anti_windup: clamp
+  #   u_min: -12.0             # battery voltage limits
+  #   u_max: 12.0
   controller:
-    type: pid
-    from_continuous: true    # take Kp/Ki from the s-domain design
-    method: tustin
-    anti_windup: clamp
-    u_min: -12.0             # battery voltage limits
-    u_max: 12.0
+    type: coefficients
+    b: [0.05025, -0.04975]
+    a: [1, -1]
+    u_min: -12
+    u_max: 12
 
 simulation:
   t_end: 12.0
@@ -56,4 +66,4 @@ simulation:
   # Which responses to draw on time_response.png (default: all four):
   #   open_loop = plant only, s = s-domain closed loop,
   #   z = z-domain closed loop, hybrid = difference-equation controller on the real plant
-  time_plot: [open_loop, s]
+  time_plot: [open_loop, s, hybrid]
