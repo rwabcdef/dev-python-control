@@ -44,7 +44,7 @@ discrete:
   # u[k] - u[k−1] = 0.05025·e[k] − 0.04975·e[k−1]
   controller:
     type: coefficients
-    b: [0.05025, -0.04975] # error signal coefficients
+    b: [0.05, -0.049] # error signal coefficients [0.05025, -0.04975]
     a: [1, -1] # output coefficients
     u_min: -12
     u_max: 12
