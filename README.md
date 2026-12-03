@@ -47,6 +47,7 @@ pytest                                              # verification suite
 ```
 ```bash
 dpcontrol run examples/rw/dc_motor_single_pole.yaml
+dpcontrol run examples/rw/dc_motor_single_pole2.yaml
 ```
 
 Each run writes:
